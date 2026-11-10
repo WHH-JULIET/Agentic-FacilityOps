@@ -41,7 +41,8 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://localhost:5173",
-        "http://localhost:8081"
+        "http://localhost:8081",
+        "http://localhost:8443",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -63,25 +64,25 @@ def serialize_document(document):
     return document
 
 
-def build_date_filter(
-    start_date: Optional[datetime],
-    end_date: Optional[datetime]
-):
-    """Build MongoDB timestamp filter."""
+def build_date_filter(start_date=None, end_date=None):
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=422,
+            detail="start_date must be earlier than or equal to end_date"
+        )
 
-    query = {}
+    date_filter = {}
 
     if start_date or end_date:
-        query["Timestamp"] = {}
+        date_filter["Timestamp"] = {}
 
         if start_date:
-            query["Timestamp"]["$gte"] = start_date
+            date_filter["Timestamp"]["$gte"] = start_date
 
         if end_date:
-            query["Timestamp"]["$lte"] = end_date
+            date_filter["Timestamp"]["$lte"] = end_date
 
-    return query
-
+    return date_filter
 
 # -----------------------------
 # ROOT ENDPOINT
@@ -183,102 +184,116 @@ def dashboard_summary():
         )
 
 
-# -----------------------------
-# ENERGY READINGS
-# -----------------------------
+# ==========================================
+# GET ENERGY READINGS WITH PAGINATION
+# ==========================================
 
 @app.get("/api/energy/readings")
 def get_energy_readings(
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-    limit: int = Query(default=100, ge=1, le=1000)
+    start_date: datetime = None,
+    end_date: datetime = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000)
 ):
-
     try:
-        query = build_date_filter(start_date, end_date)
+        filters = build_date_filter(start_date, end_date)
+
+        total = readings_collection.count_documents(filters)
 
         records = list(
-            readings_collection.find(
-                query,
-                {"_id": 0}
-            )
-            .sort("Timestamp", DESCENDING)
+            readings_collection.find(filters, {"_id": 0})
+            .sort("Timestamp", -1)
+            .skip(skip)
             .limit(limit)
         )
 
         return {
+            "total": total,
             "count": len(records),
+            "skip": skip,
+            "limit": limit,
             "data": records
         }
 
-    except Exception as error:
+    except HTTPException:
+        raise
+
+    except Exception as e:
         raise HTTPException(
             status_code=500,
-            detail=str(error)
+            detail=f"Error retrieving energy readings: {str(e)}"
         )
 
 
-# -----------------------------
-# DETECTED ANOMALIES
-# -----------------------------
+# ==========================================
+# GET ENERGY ANOMALIES WITH PAGINATION
+# ==========================================
 
 @app.get("/api/energy/anomalies")
 def get_energy_anomalies(
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-    limit: int = Query(default=100, ge=1, le=1000)
+    start_date: datetime = None,
+    end_date: datetime = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000)
 ):
-
     try:
-        query = build_date_filter(start_date, end_date)
+        filters = build_date_filter(start_date, end_date)
+
+        total = anomalies_collection.count_documents(filters)
 
         records = list(
-            anomalies_collection.find(
-                query,
-                {"_id": 0}
-            )
-            .sort("Timestamp", DESCENDING)
+            anomalies_collection.find(filters, {"_id": 0})
+            .sort("Timestamp", -1)
+            .skip(skip)
             .limit(limit)
         )
 
         return {
+            "total": total,
             "count": len(records),
+            "skip": skip,
+            "limit": limit,
             "data": records
         }
 
-    except Exception as error:
+    except HTTPException:
+        raise
+
+    except Exception as e:
         raise HTTPException(
             status_code=500,
-            detail=str(error)
+            detail=f"Error retrieving energy anomalies: {str(e)}"
         )
 
-
-# -----------------------------
-# ANOMALY EVENTS
-# -----------------------------
+# ==========================================
+# GET ANOMALY EVENTS WITH PAGINATION
+# ==========================================
 
 @app.get("/api/energy/events")
-def get_anomaly_events(
-    limit: int = Query(default=100, ge=1, le=1000)
+def get_energy_events(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000)
 ):
-
     try:
+        total = events_collection.count_documents({})
+
         records = list(
-            events_collection.find(
-                {},
-                {"_id": 0}
-            )
-            .sort("Start_Time", DESCENDING)
+            events_collection.find({}, {"_id": 0})
+            .sort("Start_Time", -1)
+            .skip(skip)
             .limit(limit)
         )
 
         return {
+            "total": total,
             "count": len(records),
+            "skip": skip,
+            "limit": limit,
             "data": records
         }
 
-    except Exception as error:
+    except Exception as e:
         raise HTTPException(
             status_code=500,
-            detail=str(error)
+            detail=f"Error retrieving anomaly events: {str(e)}"
         )

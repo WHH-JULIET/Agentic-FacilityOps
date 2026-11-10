@@ -1,0 +1,10 @@
+{
+  "description": "Monitor energy demand and generation, investigate anomalies, and track system health with facility operations insights for building teams.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
