@@ -2,13 +2,22 @@
 from datetime import datetime
 from typing import Optional
 
+from services.energy_recommendation_service import EnergyRecommendationService
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from pymongo import MongoClient, DESCENDING
+from routes.maintenance import router as maintenance_router
+from routes.occupancy import router as occupancy_router
+from routes.occupancy_forecast import router as occupancy_forecast_router
+from routes.security import router as security_router
 
-# -----------------------------
-# MONGODB CONNECTION
-# -----------------------------
+from agents.energy_agent import EnergyAgent
+
+
+# =========================================================
+# 1. MONGODB CONNECTION
+# =========================================================
 
 MONGO_URL = "mongodb://localhost:27017/"
 DATABASE_NAME = "facilityops"
@@ -25,17 +34,20 @@ anomalies_collection = db["energy_anomalies"]
 events_collection = db["anomaly_events"]
 
 
-# -----------------------------
-# FASTAPI APPLICATION
-# -----------------------------
+# =========================================================
+# 2. FASTAPI APPLICATION
+# =========================================================
 
 app = FastAPI(
     title="FacilityOps API",
     description="Energy Intelligence and Building Operations API",
     version="1.0.0"
 )
+app.include_router(maintenance_router)
+app.include_router(occupancy_router)
+app.include_router(occupancy_forecast_router)
+app.include_router(security_router)
 
-# Allow frontend development servers to access the API
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -50,9 +62,34 @@ app.add_middleware(
 )
 
 
-# -----------------------------
-# HELPER FUNCTION
-# -----------------------------
+# =========================================================
+# 3. ENERGY AGENT INITIALIZATION
+# =========================================================
+
+energy_agent = EnergyAgent()
+
+
+# =========================================================
+# 4. REQUEST MODELS
+# =========================================================
+
+class AgentChatRequest(BaseModel):
+
+    message: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000
+    )
+
+    conversation_id: Optional[str] = Field(
+        default=None,
+        max_length=100
+    )
+
+
+# =========================================================
+# 5. HELPER FUNCTIONS
+# =========================================================
 
 def serialize_document(document):
     """Convert MongoDB document into JSON-friendly format."""
@@ -60,11 +97,24 @@ def serialize_document(document):
     if document is None:
         return None
 
-    document["_id"] = str(document["_id"])
+    document = dict(document)
+
+    if "_id" in document:
+        document["_id"] = str(document["_id"])
+
+    for key, value in document.items():
+        if isinstance(value, datetime):
+            document[key] = value.isoformat()
+
     return document
 
 
-def build_date_filter(start_date=None, end_date=None):
+def build_date_filter(
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None
+):
+    """Build MongoDB timestamp filter."""
+
     if start_date and end_date and start_date > end_date:
         raise HTTPException(
             status_code=422,
@@ -74,6 +124,7 @@ def build_date_filter(start_date=None, end_date=None):
     date_filter = {}
 
     if start_date or end_date:
+
         date_filter["Timestamp"] = {}
 
         if start_date:
@@ -84,12 +135,14 @@ def build_date_filter(start_date=None, end_date=None):
 
     return date_filter
 
-# -----------------------------
-# ROOT ENDPOINT
-# -----------------------------
+
+# =========================================================
+# 6. ROOT ENDPOINT
+# =========================================================
 
 @app.get("/")
 def home():
+
     return {
         "message": "Welcome to FacilityOps API",
         "status": "running",
@@ -97,14 +150,15 @@ def home():
     }
 
 
-# -----------------------------
-# HEALTH CHECK
-# -----------------------------
+# =========================================================
+# 7. GENERAL HEALTH CHECK
+# =========================================================
 
 @app.get("/api/health")
 def health_check():
 
     try:
+
         client.admin.command("ping")
 
         return {
@@ -113,20 +167,22 @@ def health_check():
         }
 
     except Exception as error:
+
         raise HTTPException(
             status_code=503,
             detail=f"MongoDB connection failed: {str(error)}"
         )
 
 
-# -----------------------------
-# DASHBOARD SUMMARY
-# -----------------------------
+# =========================================================
+# 8. DASHBOARD SUMMARY
+# =========================================================
 
 @app.get("/api/dashboard/summary")
 def dashboard_summary():
 
     try:
+
         total_readings = readings_collection.count_documents({})
         total_anomalies = anomalies_collection.count_documents({})
         total_events = events_collection.count_documents({})
@@ -148,12 +204,15 @@ def dashboard_summary():
                 {
                     "$group": {
                         "_id": None,
+
                         "average_demand": {
                             "$avg": "$Demand (MW)"
                         },
+
                         "average_wind": {
                             "$avg": "$Wind (MW)"
                         },
+
                         "average_solar": {
                             "$avg": "$Solar (MW)"
                         }
@@ -168,8 +227,10 @@ def dashboard_summary():
             "total_readings": total_readings,
             "total_anomalies": total_anomalies,
             "total_anomaly_events": total_events,
-            "latest_reading": latest_reading,
-            "peak_demand": peak_demand,
+
+            "latest_reading": serialize_document(latest_reading),
+            "peak_demand": serialize_document(peak_demand),
+
             "averages": {
                 "demand_mw": averages.get("average_demand"),
                 "wind_mw": averages.get("average_wind"),
@@ -178,34 +239,45 @@ def dashboard_summary():
         }
 
     except Exception as error:
+
         raise HTTPException(
             status_code=500,
             detail=str(error)
         )
 
 
-# ==========================================
-# GET ENERGY READINGS WITH PAGINATION
-# ==========================================
+# =========================================================
+# 9. GET ENERGY READINGS WITH PAGINATION
+# =========================================================
 
 @app.get("/api/energy/readings")
 def get_energy_readings(
-    start_date: datetime = None,
-    end_date: datetime = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000)
 ):
+
     try:
+
         filters = build_date_filter(start_date, end_date)
 
         total = readings_collection.count_documents(filters)
 
         records = list(
-            readings_collection.find(filters, {"_id": 0})
-            .sort("Timestamp", -1)
+            readings_collection.find(
+                filters,
+                {"_id": 0}
+            )
+            .sort("Timestamp", DESCENDING)
             .skip(skip)
             .limit(limit)
         )
+
+        records = [
+            serialize_document(record)
+            for record in records
+        ]
 
         return {
             "total": total,
@@ -218,35 +290,46 @@ def get_energy_readings(
     except HTTPException:
         raise
 
-    except Exception as e:
+    except Exception as error:
+
         raise HTTPException(
             status_code=500,
-            detail=f"Error retrieving energy readings: {str(e)}"
+            detail=f"Error retrieving energy readings: {str(error)}"
         )
 
 
-# ==========================================
-# GET ENERGY ANOMALIES WITH PAGINATION
-# ==========================================
+# =========================================================
+# 10. GET ENERGY ANOMALIES WITH PAGINATION
+# =========================================================
 
 @app.get("/api/energy/anomalies")
 def get_energy_anomalies(
-    start_date: datetime = None,
-    end_date: datetime = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000)
 ):
+
     try:
+
         filters = build_date_filter(start_date, end_date)
 
         total = anomalies_collection.count_documents(filters)
 
         records = list(
-            anomalies_collection.find(filters, {"_id": 0})
-            .sort("Timestamp", -1)
+            anomalies_collection.find(
+                filters,
+                {"_id": 0}
+            )
+            .sort("Timestamp", DESCENDING)
             .skip(skip)
             .limit(limit)
         )
+
+        records = [
+            serialize_document(record)
+            for record in records
+        ]
 
         return {
             "total": total,
@@ -259,30 +342,42 @@ def get_energy_anomalies(
     except HTTPException:
         raise
 
-    except Exception as e:
+    except Exception as error:
+
         raise HTTPException(
             status_code=500,
-            detail=f"Error retrieving energy anomalies: {str(e)}"
+            detail=f"Error retrieving energy anomalies: {str(error)}"
         )
 
-# ==========================================
-# GET ANOMALY EVENTS WITH PAGINATION
-# ==========================================
+
+# =========================================================
+# 11. GET ANOMALY EVENTS WITH PAGINATION
+# =========================================================
 
 @app.get("/api/energy/events")
 def get_energy_events(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000)
 ):
+
     try:
+
         total = events_collection.count_documents({})
 
         records = list(
-            events_collection.find({}, {"_id": 0})
-            .sort("Start_Time", -1)
+            events_collection.find(
+                {},
+                {"_id": 0}
+            )
+            .sort("Start_Time", DESCENDING)
             .skip(skip)
             .limit(limit)
         )
+
+        records = [
+            serialize_document(record)
+            for record in records
+        ]
 
         return {
             "total": total,
@@ -292,8 +387,112 @@ def get_energy_events(
             "data": records
         }
 
-    except Exception as e:
+    except Exception as error:
+
         raise HTTPException(
             status_code=500,
-            detail=f"Error retrieving anomaly events: {str(e)}"
+            detail=f"Error retrieving anomaly events: {str(error)}"
+        )
+
+
+# =========================================================
+# 12. ENERGY AGENT HEALTH CHECK
+# =========================================================
+
+@app.get("/api/agent/health")
+def agent_health():
+
+    try:
+
+        from services.energy_data_service import EnergyDataService
+
+        service = EnergyDataService()
+
+        mongodb_connected = service.check_connection()
+
+        if not mongodb_connected:
+
+            raise HTTPException(
+                status_code=503,
+                detail="MongoDB connection unavailable."
+            )
+
+        return {
+            "status": "healthy",
+            "agent": "LangGraph Energy Agent",
+            "langgraph": "configured",
+            "mongodb": "connected",
+            "provider": "gemini",
+            "memory": "MongoDB checkpointing enabled"
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+
+        raise HTTPException(
+            status_code=503,
+            detail=f"Energy Agent health check failed: {str(error)}"
+        )
+
+
+# =========================================================
+# 13. ENERGY AGENT CHAT
+# =========================================================
+
+@app.post("/api/agent/chat")
+def agent_chat(request: AgentChatRequest):
+
+    message = request.message.strip()
+
+    if not message:
+
+        raise HTTPException(
+            status_code=422,
+            detail="Message cannot be empty."
+        )
+
+    try:
+
+        result = energy_agent.chat(
+            message=message,
+            conversation_id=request.conversation_id
+        )
+
+        if result.get("error"):
+
+            raise HTTPException(
+                status_code=500,
+                detail="Energy Agent encountered an internal error."
+            )
+
+        return result
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"Energy Agent error: {str(error)}"
+        )
+
+# =========================================================
+# ENERGY RECOMMENDATIONS
+# =========================================================
+
+@app.get("/api/recommendations")
+def get_energy_recommendations():
+
+    try:
+        service = EnergyRecommendationService()
+        result = service.generate_recommendations()
+        return result
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to generate energy recommendations: {str(error)}"
         )

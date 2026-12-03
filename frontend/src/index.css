@@ -344,6 +344,18 @@
     @apply flex flex-1 flex-col items-center justify-center p-6;
   }
 
+  .agent-conversation-live {
+    @apply max-h-[680px] min-h-[480px] justify-start overflow-y-auto bg-[#fafbfc] p-4 sm:p-6;
+  }
+
+  .agent-conversation-live .agent-welcome {
+    @apply my-auto w-full max-w-3xl py-8;
+  }
+
+  .agent-conversation-live .suggestion-grid {
+    @apply max-w-none;
+  }
+
   .agent-welcome {
     @apply max-w-md text-center;
   }
@@ -388,6 +400,11 @@
   .composer button {
     @apply grid size-9 shrink-0 place-items-center bg-[#1f4e78] text-white hover:bg-[#163b5c];
   }
+
+  .composer button:disabled {
+    @apply cursor-not-allowed bg-slate-300;
+  }
+
   .composer-wrap > p {
     @apply mt-2 text-center text-[10px] text-slate-400;
   }
@@ -396,6 +413,156 @@
   }
   .agent-side {
     @apply space-y-5;
+  }
+
+  .agent-status-badge {
+    @apply inline-flex h-9 items-center gap-2 border px-3 text-[10px] font-bold uppercase tracking-[.08em];
+  }
+
+  .agent-status-badge > span {
+    @apply size-2 rounded-full;
+  }
+
+  .agent-status-online {
+    @apply border-emerald-200 bg-emerald-50 text-emerald-700;
+  }
+
+  .agent-status-online > span {
+    @apply bg-emerald-500;
+  }
+
+  .agent-status-offline {
+    @apply border-slate-200 bg-slate-50 text-slate-500;
+  }
+
+  .agent-status-offline > span {
+    @apply bg-slate-400;
+  }
+
+  .chat-message {
+    @apply flex w-full max-w-3xl gap-3 border-b border-slate-200 py-5 first:pt-0 last:border-0;
+  }
+
+  .chat-message-user {
+    @apply ml-auto;
+  }
+
+  .chat-message-icon {
+    @apply grid size-8 shrink-0 place-items-center bg-slate-200 text-slate-600;
+  }
+
+  .chat-message-agent .chat-message-icon {
+    @apply bg-[#111c2e] text-white;
+  }
+
+  .chat-message-body {
+    @apply min-w-0 flex-1;
+  }
+
+  .chat-message-meta {
+    @apply mb-2 flex flex-wrap items-center gap-2;
+  }
+
+  .chat-message-meta strong {
+    @apply text-xs font-bold text-slate-800;
+  }
+
+  .chat-message-meta > span {
+    @apply text-[10px] text-slate-400;
+  }
+
+  .chat-message-body > p {
+    @apply whitespace-pre-wrap text-sm leading-7 text-slate-700;
+  }
+
+  .agent-provider,
+  .agent-intent {
+    @apply border border-slate-200 bg-white px-1.5 py-0.5 !text-[9px] font-bold uppercase tracking-wider !text-slate-500;
+  }
+
+  .agent-provider {
+    @apply !border-violet-200 !bg-violet-50 !text-violet-700;
+  }
+
+  .evidence-panel {
+    @apply mt-4 border border-slate-200 bg-white;
+  }
+
+  .evidence-panel summary {
+    @apply flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-[11px] font-bold text-slate-600;
+  }
+
+  .evidence-panel summary svg:last-child {
+    @apply ml-auto transition-transform;
+  }
+
+  .evidence-panel[open] summary svg:last-child {
+    @apply rotate-180;
+  }
+
+  .evidence-panel > div {
+    @apply divide-y divide-slate-100 border-t border-slate-200;
+  }
+
+  .evidence-panel > div p {
+    @apply px-3 py-2.5 text-xs leading-5 text-slate-600;
+  }
+
+  .data-panel pre {
+    @apply max-h-64 overflow-auto border-t border-slate-200 bg-[#111c2e] p-3 font-mono text-[10px] leading-5 text-slate-300;
+  }
+
+  .agent-typing {
+    @apply flex w-full max-w-3xl items-center gap-2 py-4 text-xs font-medium text-slate-500;
+  }
+
+  .agent-typing svg {
+    @apply text-[#ff6b35];
+  }
+
+  .composer-error,
+  .agent-health-error {
+    @apply mb-2 border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700;
+  }
+
+  .agent-health-error {
+    @apply mb-0 mt-4;
+  }
+
+  .agent-context {
+    @apply divide-y divide-slate-100;
+  }
+
+  .agent-context > div {
+    @apply flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0;
+  }
+
+  .agent-context span {
+    @apply text-xs text-slate-500;
+  }
+
+  .agent-context strong {
+    @apply text-right text-xs font-bold capitalize text-slate-800;
+  }
+
+  .activity-list {
+    @apply space-y-3;
+  }
+
+  .activity-list > div {
+    @apply grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-2;
+  }
+
+  .activity-list > div > span {
+    @apply size-2 rotate-45 bg-[#ff6b35];
+  }
+
+  .activity-list p {
+    @apply truncate text-xs font-medium capitalize text-slate-700;
+  }
+
+  .activity-list time {
+    @apply text-[10px] text-slate-400;
   }
 
   .agent-placeholder {
