@@ -26,6 +26,12 @@ export const router = createBrowserRouter([
         }),
       },
       {
+        path: "executive",
+        lazy: async () => ({
+          Component: (await import("../pages/ExecutiveDashboard")).default,
+        }),
+      },
+      {
         path: "occupancy",
         lazy: async () => ({
           Component: (await import("../pages/occupancy")).default,

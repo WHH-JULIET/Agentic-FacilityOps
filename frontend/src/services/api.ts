@@ -1,6 +1,6 @@
 import axios, { AxiosError } from "axios";
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001").replace(
   /\/$/,
   "",
 );
@@ -78,8 +78,12 @@ export const api = {
   agentHealth: () =>
     apiClient.get<AgentHealthResponse>("/api/agent/health").then((response) => response.data),
   agentChat: (request: AgentChatRequest) =>
-    apiClient.post<AgentChatResponse>("/api/agent/chat", request).then((response) => response.data),
-};
+  apiClient
+    .post<AgentChatResponse>("/api/agent/chat", request, {
+      timeout: 120000,
+    })
+    .then((response) => response.data),
+  }
 
 export function apiErrorMessage(error: unknown) {
   if (error instanceof AxiosError) {
@@ -454,4 +458,62 @@ export const occupancyForecastApi = {
         { params: { hours } }
       )
       .then((response) => response.data),
+};
+
+// =====================================================
+// COST AND EXECUTIVE INTELLIGENCE API
+// =====================================================
+
+export type CostRecommendation = {
+  recommendation_id: string;
+  facility_id: string;
+  cost_category: string;
+  problem_identified: string;
+  supporting_evidence: Record<string, unknown>;
+  recommended_action: string;
+  estimated_monthly_savings: number;
+  estimated_annual_savings: number;
+  implementation_cost?: number;
+  estimated_roi_percentage?: number;
+  priority: string;
+  status: string;
+  timestamp: string;
+  data_source: string;
+  assumption?: string;
+};
+
+export const costApi = {
+  facilities: () => apiClient.get("/api/cost/facilities").then((response) => response.data),
+  summary: (facilityId?: string, startPeriod?: string, endPeriod?: string) =>
+    apiClient.get("/api/cost/summary", { params: { facility_id: facilityId, start_period: startPeriod, end_period: endPeriod } }).then((response) => response.data),
+  breakdown: (facilityId?: string, startPeriod?: string, endPeriod?: string) =>
+    apiClient.get("/api/cost/breakdown", { params: { facility_id: facilityId, start_period: startPeriod, end_period: endPeriod } }).then((response) => response.data),
+  analyze: (facilityId?: string) =>
+    apiClient.post("/api/cost/analyze", null, { params: { facility_id: facilityId } }).then((response) => response.data),
+  recommendations: (facilityId?: string, status?: string) =>
+    apiClient.get<{ count: number; recommendations: CostRecommendation[] }>("/api/cost/recommendations", { params: { facility_id: facilityId, status } }).then((response) => response.data),
+  budget: (facilityId?: string) =>
+    apiClient.get("/api/cost/budget", { params: { facility_id: facilityId } }).then((response) => response.data),
+  updateRecommendation: (recommendationId: string, status: string) =>
+    apiClient.patch(`/api/cost/recommendations/${recommendationId}`, { status }).then((response) => response.data),
+};
+
+export const facilityIntelligenceApi = {
+  analyze: (facilityId: string) =>
+    apiClient.post("/api/facility-intelligence/analyze", null, { params: { facility_id: facilityId } }).then((response) => response.data),
+  summary: (facilityId?: string) =>
+    apiClient.get("/api/facility-intelligence/summary", { params: { facility_id: facilityId } }).then((response) => response.data),
+  health: (facilityId?: string) =>
+    apiClient.get("/api/facility-intelligence/health", { params: { facility_id: facilityId } }).then((response) => response.data),
+  history: (facilityId?: string) =>
+    apiClient.get("/api/facility-intelligence/history", { params: { facility_id: facilityId } }).then((response) => response.data),
+};
+
+export const reportsApi = {
+  list: (facilityId?: string) =>
+    apiClient.get("/api/reports", { params: { facility_id: facilityId } }).then((response) => response.data),
+  generate: (reportType: string, facilityId: string, startPeriod?: string, endPeriod?: string) =>
+    apiClient.post("/api/reports/generate", { report_type: reportType, facility_id: facilityId, start_period: startPeriod, end_period: endPeriod }).then((response) => response.data),
+  downloadUrl: (reportId: string, format: "pdf" | "csv") =>
+    `${API_BASE_URL}/api/reports/${reportId}/download?format=${format}`,
 };

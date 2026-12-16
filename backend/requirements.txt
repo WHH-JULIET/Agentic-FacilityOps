@@ -1,2 +1,11 @@
 langchain-google-genai
 python-dotenv
+fastapi
+uvicorn
+pymongo
+pydantic
+langgraph
+google-genai
+pandas
+numpy
+scikit-learn

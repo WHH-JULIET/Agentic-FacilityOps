@@ -1,5 +1,7 @@
 
 from datetime import datetime
+import logging
+import os
 from typing import Optional
 
 from services.energy_recommendation_service import EnergyRecommendationService
@@ -11,16 +13,25 @@ from routes.maintenance import router as maintenance_router
 from routes.occupancy import router as occupancy_router
 from routes.occupancy_forecast import router as occupancy_forecast_router
 from routes.security import router as security_router
+from routes.cost_optimization import router as cost_router
+from routes.facility_intelligence import router as facility_intelligence_router
+from routes.reports import router as reports_router
 
 from agents.energy_agent import EnergyAgent
+
+logger = logging.getLogger(__name__)
 
 
 # =========================================================
 # 1. MONGODB CONNECTION
 # =========================================================
 
-MONGO_URL = "mongodb://localhost:27017/"
-DATABASE_NAME = "facilityops"
+MONGO_URL = (
+    os.getenv("MONGODB_URI")
+    or os.getenv("MONGO_URL")
+    or "mongodb://127.0.0.1:27017/"
+)
+DATABASE_NAME = os.getenv("MONGODB_DATABASE", "facilityops")
 
 client = MongoClient(
     MONGO_URL,
@@ -47,14 +58,19 @@ app.include_router(maintenance_router)
 app.include_router(occupancy_router)
 app.include_router(occupancy_forecast_router)
 app.include_router(security_router)
+app.include_router(cost_router)
+app.include_router(facility_intelligence_router)
+app.include_router(reports_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://localhost:8081",
-        "http://localhost:8443",
+        origin.strip()
+        for origin in os.getenv(
+            "CORS_ALLOWED_ORIGINS",
+            "http://localhost:3000,http://localhost:5173,http://localhost:8081",
+        ).split(",")
+        if origin.strip()
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -405,17 +421,17 @@ def agent_health():
     try:
 
         from services.energy_data_service import EnergyDataService
+        from services.gemini_service import resolve_gemini_model_name
+        from agents.graph_builder import checkpoint_client
 
         service = EnergyDataService()
 
-        mongodb_connected = service.check_connection()
-
-        if not mongodb_connected:
-
-            raise HTTPException(
-                status_code=503,
-                detail="MongoDB connection unavailable."
-            )
+        try:
+            service.check_connection()
+            checkpoint_client.admin.command("ping")
+            checkpoint_count = checkpoint_client["facilityops_memory"]["checkpoints"].count_documents({})
+        finally:
+            service.close()
 
         return {
             "status": "healthy",
@@ -423,17 +439,23 @@ def agent_health():
             "langgraph": "configured",
             "mongodb": "connected",
             "provider": "gemini",
-            "memory": "MongoDB checkpointing enabled"
+            "model": resolve_gemini_model_name(),
+            "llm_configured": bool(
+                os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+            ),
+            "memory": "MongoDB checkpointing enabled",
+            "memory_checkpoints": checkpoint_count,
         }
 
     except HTTPException:
         raise
 
     except Exception as error:
+        logger.exception("Energy Agent health check failed")
 
         raise HTTPException(
             status_code=503,
-            detail=f"Energy Agent health check failed: {str(error)}"
+            detail="Energy Agent health check failed; inspect backend logs."
         )
 
 
@@ -461,6 +483,12 @@ def agent_chat(request: AgentChatRequest):
         )
 
         if result.get("error"):
+            logger.error(
+                "Energy Agent returned an error conversation_id=%s intent=%s error=%s",
+                result.get("conversation_id"),
+                result.get("intent"),
+                result.get("error"),
+            )
 
             raise HTTPException(
                 status_code=500,

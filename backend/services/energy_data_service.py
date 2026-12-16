@@ -1,17 +1,22 @@
 
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
+from dotenv import load_dotenv
 from pymongo import MongoClient, DESCENDING
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 class EnergyDataService:
 
     def __init__(self):
-        mongo_url = os.getenv(
-            "MONGO_URL",
-            "mongodb://localhost:27017/"
+        mongo_url = (
+            os.getenv("MONGODB_URI")
+            or os.getenv("MONGO_URL")
+            or "mongodb://127.0.0.1:27017/"
         )
 
         self.client = MongoClient(
@@ -24,6 +29,9 @@ class EnergyDataService:
         self.readings = self.db["energy_readings"]
         self.anomalies = self.db["energy_anomalies"]
         self.events = self.db["anomaly_events"]
+
+    def close(self):
+        self.client.close()
 
     def check_connection(self):
         self.client.admin.command("ping")
@@ -150,6 +158,23 @@ class EnergyDataService:
             self.serialize(record)
             for record in records
         ]
+
+    def get_significant_anomalies(self, limit=20):
+        """Return the largest anomaly scores, not simply the most recent flags."""
+        records = list(
+            self.anomalies.find({}, {"_id": 0})
+            .sort("Anomaly_Score", DESCENDING)
+            .limit(limit)
+        )
+        return [self.serialize(record) for record in records]
+
+    def get_latest_reading(self):
+        record = self.readings.find_one(
+            {},
+            {"_id": 0},
+            sort=[("Timestamp", DESCENDING)]
+        )
+        return self.serialize(record)
 
     def get_events(self, limit=100):
 

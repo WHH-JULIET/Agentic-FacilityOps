@@ -1,12 +1,34 @@
 
 import json
+import logging
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-load_dotenv()
+logger = logging.getLogger(__name__)
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+RETIRED_GEMINI_MODELS = {"gemini-2.0-flash"}
+
+
+def resolve_gemini_model_name(model_name=None):
+    configured_model = model_name or os.getenv(
+        "GEMINI_MODEL",
+        DEFAULT_GEMINI_MODEL,
+    )
+    if configured_model in RETIRED_GEMINI_MODELS:
+        logger.warning(
+            "Configured Gemini model %s is retired; using %s. "
+            "Update GEMINI_MODEL to remove this compatibility fallback.",
+            configured_model,
+            DEFAULT_GEMINI_MODEL,
+        )
+        return DEFAULT_GEMINI_MODEL
+    return configured_model
 
 
 class GeminiService:
@@ -22,10 +44,7 @@ class GeminiService:
                 "Gemini API key missing. Add GOOGLE_API_KEY to backend/.env"
             )
 
-        self.model_name = os.getenv(
-            "GEMINI_MODEL",
-            "gemini-3.5-flash-lite"
-        )
+        self.model_name = resolve_gemini_model_name()
 
         self.client = genai.Client(
             api_key=api_key,
@@ -80,6 +99,11 @@ Your responsibilities:
 
 Important rules:
 - Use only the supplied evidence for numerical claims.
+- Do not introduce comparative readings, dates, rankings or statistics
+  unless those exact values are present in the supplied evidence or analytics.
+- For anomaly questions, state that an anomaly score flags an unusual record;
+  do not infer a cause or describe a measurement as unusual without a supplied
+  comparison.
 - Never invent energy readings or measurements.
 - The current dataset represents India-level grid electricity data,
   not individual building-level meter or IoT data.
@@ -88,6 +112,7 @@ Important rules:
 - Do not claim verified cost savings without supporting data.
 - If information is missing, clearly state that.
 - Format answers using clear headings and bullet points where useful.
+- Keep the answer concise (about 150 words) and finish all sentences.
 """
 
         user_prompt = f"""
@@ -110,17 +135,27 @@ Do not invent facts or measurements.
 
         response = self.client.models.generate_content(
             model=self.model_name,
-            contents=[
-                system_prompt,
-                user_prompt
-            ],
+            contents=user_prompt,
             config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
                 temperature=0.2,
-                max_output_tokens=1200
+                max_output_tokens=1000,
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
             )
         )
 
         answer = (response.text or "").strip()
+        candidates = getattr(response, "candidates", None) or []
+        finish_reason = (
+            getattr(candidates[0], "finish_reason", None)
+            if candidates else None
+        )
+        if finish_reason and str(finish_reason).upper().endswith("MAX_TOKENS"):
+            logger.warning(
+                "Gemini response reached max_output_tokens model=%s response_chars=%s",
+                self.model_name,
+                len(answer),
+            )
 
         if not answer:
             raise RuntimeError(

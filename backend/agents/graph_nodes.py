@@ -1,4 +1,6 @@
 
+import logging
+import math
 from typing import Any
 
 from services.gemini_service import GeminiService
@@ -7,6 +9,7 @@ from services.energy_data_service import EnergyDataService
 
 data_service = EnergyDataService()
 _gemini_service = None
+logger = logging.getLogger(__name__)
 
 
 def classify_intent_node(state: dict) -> dict:
@@ -37,6 +40,13 @@ def classify_intent_node(state: dict) -> dict:
         and any(topic in message for topic in count_topics)
     ):
         intent = "database_overview"
+
+    elif (
+        "current" in message
+        or "right now" in message
+        or "latest demand" in message
+    ) and any(word in message for word in ["demand", "electricity", "energy"]):
+        intent = "current_demand"
 
     elif (
         ("peak" in message and "demand" in message)
@@ -77,6 +87,11 @@ def classify_intent_node(state: dict) -> dict:
             "consumption",
             "energy demand",
             "energy statistics",
+            "renewable",
+            "generation",
+            "relationship",
+            "trend",
+            "trends",
             "overview",
             "summary",
             "average demand",
@@ -134,6 +149,9 @@ def retrieve_data_node(state: dict) -> dict:
         elif intent == "peak_demand":
             data["peak_demand"] = data_service.get_peak_demand()
 
+        elif intent == "current_demand":
+            data["latest_reading"] = data_service.get_latest_reading()
+
         elif intent == "high_demand":
             data["high_demand"] = data_service.get_high_demand_readings(
                 limit=20
@@ -141,7 +159,7 @@ def retrieve_data_node(state: dict) -> dict:
 
         elif intent == "anomalies":
             data["total_anomalies"] = data_service.count_anomalies()
-            data["anomalies"] = data_service.get_anomalies(limit=20)
+            data["anomalies"] = data_service.get_significant_anomalies(limit=20)
 
         elif intent == "events":
             data["total_events"] = data_service.count_events()
@@ -179,6 +197,7 @@ def retrieve_data_node(state: dict) -> dict:
         }
 
     except Exception as exc:
+        logger.exception("Energy data retrieval failed intent=%s", intent)
         return {
             "data": {},
             "error": str(exc),
@@ -207,6 +226,19 @@ def analyze_energy_node(state: dict) -> dict:
         analytics["sample_records_retrieved"] = len(
             data.get("anomalies", [])
         )
+        significant = data.get("anomalies", [])
+        if significant:
+            top = significant[0]
+            analytics["most_significant_anomaly_score"] = top.get("Anomaly_Score")
+            analytics["most_significant_anomaly_timestamp"] = top.get("Timestamp")
+            analytics["most_significant_anomaly_demand_mw"] = top.get("Demand (MW)")
+            analytics["anomaly_score_order"] = "descending; higher scores are more anomalous"
+
+    elif intent == "current_demand":
+        latest = data.get("latest_reading") or {}
+        analytics["latest_demand_mw"] = latest.get("Demand (MW)")
+        analytics["latest_reading_timestamp"] = latest.get("Timestamp")
+        analytics["data_scope"] = "India-level electricity grid dataset, not facility-level telemetry"
 
     elif intent == "events":
         analytics["total_events"] = data.get("total_events", 0)
@@ -292,6 +324,30 @@ def analyze_energy_node(state: dict) -> dict:
                 2,
             )
 
+        paired = [
+            (float(row["Demand (MW)"]), float(row["Wind (MW)"]) + float(row["Solar (MW)"]))
+            for row in readings
+            if row.get("Demand (MW)") is not None
+            and row.get("Wind (MW)") is not None
+            and row.get("Solar (MW)") is not None
+        ]
+        if len(paired) > 1:
+            demand_values, renewable_values = zip(*paired)
+            mean_demand = sum(demand_values) / len(demand_values)
+            mean_renewable = sum(renewable_values) / len(renewable_values)
+            covariance = sum(
+                (demand - mean_demand) * (renewable - mean_renewable)
+                for demand, renewable in paired
+            )
+            demand_variance = sum((demand - mean_demand) ** 2 for demand in demand_values)
+            renewable_variance = sum((renewable - mean_renewable) ** 2 for renewable in renewable_values)
+            denominator = math.sqrt(demand_variance * renewable_variance)
+            if denominator:
+                analytics["demand_renewable_generation_correlation"] = round(
+                    covariance / denominator, 4
+                )
+                analytics["correlation_sample_count"] = len(paired)
+
         analytics["negative_solar_readings"] = negative_solar_count
         analytics["readings_analyzed"] = len(readings)
         analytics["total_readings"] = data.get("total_readings", 0)
@@ -336,6 +392,11 @@ def generate_response_node(state: dict) -> dict:
             peak = data.get("peak_demand")
             if peak:
                 evidence = [peak]
+
+        elif intent == "current_demand":
+            latest = data.get("latest_reading")
+            if latest:
+                evidence = [latest]
 
         elif intent == "high_demand":
             evidence = data.get(
@@ -404,7 +465,11 @@ def generate_response_node(state: dict) -> dict:
         }
 
     except Exception as exc:
-        print(f"Gemini response generation error: {exc}")
+        logger.exception(
+            "Gemini response generation failed model=%s intent=%s",
+            getattr(_gemini_service, "model_name", "uninitialized"),
+            state.get("intent", "general"),
+        )
 
         return {
             "answer": (

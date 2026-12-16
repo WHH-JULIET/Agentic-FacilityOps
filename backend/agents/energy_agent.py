@@ -1,6 +1,9 @@
+import logging
 from uuid import uuid4
 
 from agents.graph_builder import energy_graph
+
+logger = logging.getLogger(__name__)
 
 
 class EnergyAgent:
@@ -46,7 +49,10 @@ class EnergyAgent:
             }
 
         except Exception as exc:
-            print(f"Energy Agent error: {exc}")
+            logger.exception(
+                "LangGraph Energy Agent execution failed conversation_id=%s",
+                conversation_id,
+            )
 
             return {
                 "conversation_id": conversation_id,

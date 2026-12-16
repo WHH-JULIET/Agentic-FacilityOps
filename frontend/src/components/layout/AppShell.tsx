@@ -16,6 +16,7 @@ import {
   Users,
   ShieldCheck,
   ChartLine,
+  BriefcaseBusiness,
 } from "lucide-react";
 
 const navigation = [
@@ -28,6 +29,7 @@ const navigation = [
   { to: "/events", label: "Event history", icon: RadioTower },
   { to: "/agent", label: "Energy Agent", icon: Bot },
   { to: "/maintenance", label: "Predictive Maintenance", icon: Wrench },
+  { to: "/executive", label: "Executive dashboard", icon: BriefcaseBusiness },
   { to: "/system", label: "System health", icon: HeartPulse },
 ];
 
@@ -52,6 +54,10 @@ const titles: Record<string, { title: string; eyebrow: string }> = {
   "/maintenance": {
     title: "Predictive Maintenance",
     eyebrow: "Asset intelligence",
+  },
+  "/executive": {
+    title: "Executive dashboard",
+    eyebrow: "Cost and facility intelligence",
   },
   "/system": { title: "System & data health", eyebrow: "Infrastructure" },
 };

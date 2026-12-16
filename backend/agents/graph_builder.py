@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from pymongo import MongoClient
@@ -13,11 +14,12 @@ from agents.graph_nodes import (
     generate_response_node,
 )
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-MONGO_URL = os.getenv(
-    "MONGO_URL",
-    "mongodb://localhost:27017/"
+MONGO_URL = (
+    os.getenv("MONGODB_URI")
+    or os.getenv("MONGO_URL")
+    or "mongodb://127.0.0.1:27017/"
 )
 
 # Dedicated MongoDB client and database for LangGraph memory.
